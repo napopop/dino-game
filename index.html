@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DINO RUNNER - 横スクロールジャンプゲーム</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #f7f7f7;
+      color: #535353;
+      font-family: "Courier New", Consolas, "Hiragino Kaku Gothic ProN", "Yu Gothic", monospace;
+      transition: background-color 0.6s ease, color 0.6s ease;
+      padding: 16px;
+      touch-action: manipulation;
+    }
+
+    body.night {
+      background: #1a1b26;
+      color: #c0caf5;
+    }
+
+    .wrapper {
+      width: 100%;
+      max-width: 820px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
+    .controls-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn {
+      background: transparent;
+      color: inherit;
+      border: 2px solid currentColor;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      opacity: 0.85;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover {
+      opacity: 1;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      border: 2px solid currentColor;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #ffffff;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+      transition: background-color 0.6s ease;
+    }
+
+    body.night .canvas-container {
+      background: #24283b;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: pointer;
+      image-rendering: pixelated;
+    }
+
+    .help {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.85rem;
+      opacity: 0.8;
+    }
+
+    .key {
+      display: inline-block;
+      border: 1px solid currentColor;
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      margin: 0 2px;
+    }
+
+    .mobile-actions {
+      display: none;
+      gap: 12px;
+      margin-top: 4px;
+    }
+
+    .mobile-btn {
+      flex: 1;
+      padding: 14px;
+      font-size: 1rem;
+      font-weight: 700;
+      font-family: inherit;
+      color: inherit;
+      background: transparent;
+      border: 2px solid currentColor;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .mobile-btn:active {
+      background: rgba(128, 128, 128, 0.18);
+    }
+
+    @media (max-width: 640px) {
+      .mobile-actions {
+        display: flex;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="header">
+      <div class="title">DINO RUNNER</div>
+      <div class="controls-bar">
+        <button id="muteBtn" class="btn" type="button">SOUND: ON</button>
+        <button id="resetHiBtn" class="btn" type="button">HI RESET</button>
+      </div>
+    </div>
+
+    <div class="canvas-container">
+      <canvas id="game" width="800" height="260" aria-label="横スクロールジャンプゲーム"></canvas>
+    </div>
+
+    <div class="mobile-actions">
+      <button id="duckBtn" class="mobile-btn" type="button">▼ しゃがむ</button>
+      <button id="jumpBtn" class="mobile-btn" type="button">▲ ジャンプ</button>
+    </div>
+
+    <div class="help">
+      <div>
+        ジャンプ: <span class="key">Space</span> / <span class="key">↑</span> / <span class="key">W</span> / クリック
+        　しゃがみ・急降下: <span class="key">↓</span> / <span class="key">S</span>
+      </div>
+      <div>700点ごとに昼夜が切り替わるよ！</div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+      const muteBtn = document.getElementById("muteBtn");
+      const resetHiBtn = document.getElementById("resetHiBtn");
+      const jumpBtn = document.getElementById("jumpBtn");
+      const duckBtn = document.getElementById("duckBtn");
+
+      // ゲームの基本定数
+      const W = canvas.width;
+      const H = canvas.height;
+      const GROUND_Y = 216;
+      const GRAVITY = 2150;
+      const JUMP_VELOCITY = -720;
+      const FAST_FALL_GRAVITY = 4200;
+      const BASE_SPEED = 360;
+      const MAX_SPEED = 860;
+      const STORAGE_KEY = "dino_runner_hi_score_v1";
+
+      // 効果音管理（Web Audio API）
+      let audioCtx = null;
+      let isMuted = false;
+
+      /** 効果音用の AudioContext を初期化して返す */
+      function getAudioCtx() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+        return audioCtx;
+      }
+
+      /** 簡単なレトロビープ音を鳴らす */
+      function playTone(freq, duration, type = "square", volume = 0.06, delay = 0) {
+        if (isMuted) return;
+        const ac = getAudioCtx();
+        if (!ac) return;
+        const now = ac.currentTime + delay;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      function playJumpSound() {
+        playTone(520, 0.08, "square", 0.05);
+        playTone(680, 0.07, "square", 0.04, 0.04);
+      }
+
+      function playMilestoneSound() {
+        playTone(660, 0.09, "square", 0.05, 0);
+        playTone(880, 0.16, "square", 0.05, 0.09);
+      }
+
+      function playGameOverSound() {
+        playTone(220, 0.14, "sawtooth", 0.06, 0);
+        playTone(150, 0.22, "sawtooth", 0.06, 0.12);
+      }
+
+      // ゲーム状態
+      let state = "ready"; // "ready" | "playing" | "gameover"
+      let speed = BASE_SPEED;
+      let distance = 0;
+      let score = 0;
+      let hiScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
+      let lastMilestone = 0;
+      let flashTimer = 0;
+      let isNight = false;
+      let gameOverCooldown = 0;
+
+      // 入力状態
+      const keys = {
+        jump: false,
+        duck: false
+      };
+
+      // プレイヤー（恐竜）
+      const player = {
+        x: 72,
+        y: GROUND_Y,
+        vy: 0,
+        standW: 40,
+        standH: 46,
+        duckW: 54,
+        duckH: 28,
+        onGround: true,
+        ducking: false,
+        animTimer: 0,
+        legFrame: 0
+      };
+
+      // 障害物・背景要素
+      let obstacles = [];
+      let spawnTimer = 1.0;
+      let clouds = [];
+      let groundDots = [];
+      let stars = [];
+
+      /** 背景オブジェクトを初期化 */
+      function initScenery() {
+        clouds = [];
+        for (let i = 0; i < 4; i++) {
+          clouds.push({
+            x: 120 + i * 210 + Math.random() * 60,
+            y: 36 + Math.random() * 64,
+            w: 44 + Math.random() * 26
+          });
+        }
+
+        groundDots = [];
+        for (let i = 0; i < 42; i++) {
+          groundDots.push({
+            x: Math.random() * W,
+            y: GROUND_Y + 6 + Math.random() * 14,
+            w: 2 + Math.floor(Math.random() * 6)
+          });
+        }
+
+        stars = [];
+        for (let i = 0; i < 18; i++) {
+          stars.push({
+            x: Math.random() * W,
+            y: 20 + Math.random() * 95,
+            size: Math.random() > 0.6 ? 3 : 2,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      /** ゲームをリセットして開始する */
+      function startGame() {
+        state = "playing";
+        speed = BASE_SPEED;
+        distance = 0;
+        score = 0;
+        lastMilestone = 0;
+        flashTimer = 0;
+        isNight = false;
+        document.body.classList.remove("night");
+        obstacles = [];
+        spawnTimer = 0.9;
+
+        player.y = GROUND_Y;
+        player.vy = 0;
+        player.onGround = true;
+        player.ducking = false;
+        player.animTimer = 0;
+        player.legFrame = 0;
+      }
+
+      /** ジャンプを実行する */
+      function triggerJump() {
+        if (state === "ready") {
+          startGame();
+        } else if (state === "gameover") {
+          if (gameOverCooldown <= 0) {
+            startGame();
+          }
+          return;
+        }
+
+        if (player.onGround && !player.ducking) {
+          player.vy = JUMP_VELOCITY;
+          player.onGround = false;
+          playJumpSound();
+        }
+      }
+
+      /** 障害物をランダム生成する */
+      function spawnObstacle() {
+        const canSpawnBird = score >= 180;
+        const isBird = canSpawnBird && Math.random() < 0.28;
+
+        if (isBird) {
+          // 飛行障害物（低・中・高の3パターン）
+          const heights = [GROUND_Y - 26, GROUND_Y - 52, GROUND_Y - 80];
+          const y = heights[Math.floor(Math.random() * heights.length)];
+          obstacles.push({
+            type: "bird",
+            x: W + 30,
+            y,
+            w: 42,
+            h: 26,
+            flapTimer: 0,
+            frame: 0
+          });
+        } else {
+          // サボテン（小・大・複数）
+          const variants = [
+            { w: 22, h: 40, count: 1 },
+            { w: 28, h: 52, count: 1 },
+            { w: 42, h: 42, count: 2 },
+            { w: 56, h: 48, count: 3 }
+          ];
+          const maxIdx = score < 120 ? 2 : variants.length;
+          const v = variants[Math.floor(Math.random() * maxIdx)];
+          obstacles.push({
+            type: "cactus",
+            x: W + 30,
+            y: GROUND_Y - v.h,
+            w: v.w,
+            h: v.h,
+            count: v.count
+          });
+        }
+      }
+
+      /** プレイヤーの当たり判定ボックスを取得（少し優しめに縮小） */
+      function getPlayerHitbox() {
+        const w = player.ducking ? player.duckW : player.standW;
+        const h = player.ducking ? player.duckH : player.standH;
+        const padX = 7;
+        const padY = 5;
+        return {
+          x: player.x + padX,
+          y: player.y - h + padY,
+          w: w - padX * 2,
+          h: h - padY * 2
+        };
+      }
+
+      /** 矩形同士の衝突判定 */
+      function intersects(a, b) {
+        return (
+          a.x < b.x + b.w &&
+          a.x + a.w > b.x &&
+          a.y < b.y + b.h &&
+          a.y + a.h > b.y
+        );
+      }
+
+      /** 1フレーム分の更新処理 */
+      function update(dt) {
+        if (state === "gameover") {
+          gameOverCooldown = Math.max(0, gameOverCooldown - dt);
+          return;
+        }
+
+        if (state === "ready") {
+          // 待機中も雲だけゆったり動かす
+          for (const c of clouds) {
+            c.x -= 20 * dt;
+            if (c.x + c.w < 0) {
+              c.x = W + 20;
+              c.y = 36 + Math.random() * 64;
+            }
+          }
+          return;
+        }
+
+        // スピード・スコア更新
+        speed = Math.min(MAX_SPEED, BASE_SPEED + score * 0.42);
+        distance += speed * dt;
+        score = Math.floor(distance / 28);
+
+        // 100点ごとのマイルストーン演出
+        const milestone = Math.floor(score / 100);
+        if (milestone > lastMilestone && score > 0) {
+          lastMilestone = milestone;
+          flashTimer = 0.9;
+          playMilestoneSound();
+        }
+        if (flashTimer > 0) {
+          flashTimer = Math.max(0, flashTimer - dt);
+        }
+
+        // 700点ごとに昼・夜を切り替え
+        const shouldBeNight = Math.floor(score / 700) % 2 === 1;
+        if (shouldBeNight !== isNight) {
+          isNight = shouldBeNight;
+          document.body.classList.toggle("night", isNight);
+        }
+
+        // プレイヤーのしゃがみ・ジャンプ・重力処理
+        player.ducking = keys.duck && player.onGround;
+
+        if (!player.onGround) {
+          // ジャンプボタンを早く離すと少し低ジャンプになる
+          let g = keys.duck ? FAST_FALL_GRAVITY : GRAVITY;
+          if (!keys.jump && player.vy < -220) {
+            g = GRAVITY * 1.9;
+          }
+          player.vy += g * dt;
+          player.y += player.vy * dt;
+
+          if (player.y >= GROUND_Y) {
+            player.y = GROUND_Y;
+            player.vy = 0;
+            player.onGround = true;
+          }
+        } else {
+          // 走行アニメーション
+          player.animTimer += dt * (speed / BASE_SPEED);
+          if (player.animTimer >= 0.1) {
+            player.animTimer = 0;
+            player.legFrame = 1 - player.legFrame;
+          }
+        }
+
+        // 背景のスクロール
+        for (const c of clouds) {
+          c.x -= speed * 0.15 * dt;
+          if (c.x + c.w < 0) {
+            c.x = W + 30 + Math.random() * 80;
+            c.y = 32 + Math.random() * 70;
+          }
+        }
+
+        for (const d of groundDots) {
+          d.x -= speed * dt;
+          if (d.x + d.w < 0) {
+            d.x = W + Math.random() * 30;
+            d.y = GROUND_Y + 6 + Math.random() * 14;
+          }
+        }
+
+        // 障害物の生成と移動
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnObstacle();
+          const minGap = Math.max(0.58, 1.15 - (speed - BASE_SPEED) / 900);
+          spawnTimer = minGap + Math.random() * 0.75;
+        }
+
+        const pBox = getPlayerHitbox();
+
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+          const ob = obstacles[i];
+          const obSpeed = ob.type === "bird" ? speed * 1.12 : speed;
+          ob.x -= obSpeed * dt;
+
+          if (ob.type === "bird") {
+            ob.flapTimer += dt;
+            if (ob.flapTimer >= 0.16) {
+              ob.flapTimer = 0;
+              ob.frame = 1 - ob.frame;
+            }
+          }
+
+          // 当たり判定（少し余白を取る）
+          const oBox = {
+            x: ob.x + 5,
+            y: ob.y + 4,
+            w: ob.w - 10,
+            h: ob.h - 8
+          };
+
+          if (intersects(pBox, oBox)) {
+            state = "gameover";
+            gameOverCooldown = 0.25;
+            if (score > hiScore) {
+              hiScore = score;
+              localStorage.setItem(STORAGE_KEY, String(hiScore));
+            }
+            playGameOverSound();
+            break;
+          }
+
+          if (ob.x + ob.w < -40) {
+            obstacles.splice(i, 1);
+          }
+        }
+      }
+
+      /** 現在のテーマ色を取得 */
+      function getPalette() {
+        if (isNight) {
+          return {
+            fg: "#c0caf5",
+            muted: "#565f89",
+            accent: "#7aa2f7",
+            bg: "#24283b"
+          };
+        }
+        return {
+          fg: "#535353",
+          muted: "#b8b8b8",
+          accent: "#3b82f6",
+          bg: "#ffffff"
+        };
+      }
+
+      /** 雲を描画 */
+      function drawCloud(c, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(c.x + 8, c.y, c.w - 16, 10);
+        ctx.fillRect(c.x, c.y + 6, c.w, 10);
+        ctx.fillRect(c.x + 14, c.y - 5, c.w * 0.45, 8);
+      }
+
+      /** 恐竜キャラクターを描画 */
+      function drawDino(pal) {
+        const x = Math.round(player.x);
+        const bottomY = Math.round(player.y);
+        ctx.fillStyle = pal.fg;
+
+        if (player.ducking) {
+          // しゃがみポーズ
+          const y = bottomY - player.duckH;
+          // 胴体・尻尾
+          ctx.fillRect(x, y + 6, 36, 14);
+          ctx.fillRect(x - 6, y + 8, 8, 8);
+          // 前に突き出した頭
+          ctx.fillRect(x + 32, y + 2, 22, 14);
+          ctx.fillRect(x + 42, y + 14, 10, 4);
+          // 目
+          ctx.fillStyle = pal.bg;
+          ctx.fillRect(x + 40, y + 5, 4, 4);
+          // 足
+          ctx.fillStyle = pal.fg;
+          if (player.legFrame === 0) {
+            ctx.fillRect(x + 10, y + 20, 6, 8);
+            ctx.fillRect(x + 22, y + 20, 6, 4);
+          } else {
+            ctx.fillRect(x + 10, y + 20, 6, 4);
+            ctx.fillRect(x + 22, y + 20, 6, 8);
+          }
+          return;
+        }
+
+        // 通常立ち・ジャンプポーズ
+        const y = bottomY - player.standH;
+        // 頭
+        ctx.fillRect(x + 16, y, 22, 16);
+        ctx.fillRect(x + 26, y + 14, 10, 4);
+        // 首と胴体
+        ctx.fillRect(x + 8, y + 14, 18, 20);
+        ctx.fillRect(x + 4, y + 20, 20, 14);
+        // 尻尾
+        ctx.fillRect(x, y + 18, 6, 12);
+        ctx.fillRect(x - 4, y + 15, 5, 8);
+        // ちっちゃい手
+        ctx.fillRect(x + 26, y + 22, 6, 4);
+
+        // 目（ゲームオーバー時はびっくり目）
+        ctx.fillStyle = pal.bg;
+        if (state === "gameover") {
+          ctx.fillRect(x + 22, y + 3, 6, 6);
+          ctx.fillStyle = pal.fg;
+          ctx.fillRect(x + 24, y + 5, 2, 2);
+        } else {
+          ctx.fillRect(x + 23, y + 4, 4, 4);
+        }
+
+        // 足
+        ctx.fillStyle = pal.fg;
+        if (!player.onGround || state === "ready") {
+          ctx.fillRect(x + 10, y + 34, 6, 12);
+          ctx.fillRect(x + 20, y + 34, 6, 12);
+        } else if (player.legFrame === 0) {
+          ctx.fillRect(x + 10, y + 34, 6, 12);
+          ctx.fillRect(x + 20, y + 34, 6, 6);
+        } else {
+          ctx.fillRect(x + 10, y + 34, 6, 6);
+          ctx.fillRect(x + 20, y + 34, 6, 12);
+        }
+      }
+
+      /** サボテンを描画 */
+      function drawCactus(ob, pal) {
+        ctx.fillStyle = pal.fg;
+        const unitW = ob.w / ob.count;
+        for (let i = 0; i < ob.count; i++) {
+          const cx = Math.round(ob.x + i * unitW);
+          const h = i % 2 === 1 ? ob.h - 6 : ob.h;
+          const cy = GROUND_Y - h;
+          const trunkW = Math.max(6, Math.floor(unitW * 0.36));
+          const trunkX = cx + Math.floor((unitW - trunkW) / 2);
+
+          // 幹
+          ctx.fillRect(trunkX, cy, trunkW, h);
+          // 左腕
+          ctx.fillRect(trunkX - 5, cy + 10, 5, 10);
+          ctx.fillRect(trunkX - 5, cy + 18, 7, 4);
+          // 右腕
+          ctx.fillRect(trunkX + trunkW, cy + 6, 5, 12);
+          ctx.fillRect(trunkX + trunkW - 2, cy + 16, 7, 4);
+        }
+      }
+
+      /** 飛行障害物（プテラノドン）を描画 */
+      function drawBird(ob, pal) {
+        const x = Math.round(ob.x);
+        const y = Math.round(ob.y);
+        ctx.fillStyle = pal.fg;
+
+        // くちばし・頭
+        ctx.fillRect(x, y + 10, 12, 5);
+        ctx.fillRect(x + 8, y + 6, 10, 9);
+        // 胴体・尾
+        ctx.fillRect(x + 14, y + 10, 20, 8);
+        ctx.fillRect(x + 34, y + 12, 8, 4);
+        // 羽ばたき
+        if (ob.frame === 0) {
+          ctx.fillRect(x + 16, y, 12, 10);
+        } else {
+          ctx.fillRect(x + 16, y + 18, 12, 8);
+        }
+      }
+
+      /** スコアを5桁ゼロ埋めでフォーマット */
+      function formatScore(n) {
+        return String(n).padStart(5, "0");
+      }
+
+      /** 描画処理 */
+      function draw(time) {
+        const pal = getPalette();
+
+        // 背景クリア
+        ctx.fillStyle = pal.bg;
+        ctx.fillRect(0, 0, W, H);
+
+        // 夜空の星と月
+        if (isNight) {
+          ctx.fillStyle = pal.muted;
+          for (const s of stars) {
+            const alpha = 0.4 + 0.6 * Math.abs(Math.sin(time * 0.002 + s.phase));
+            ctx.globalAlpha = alpha;
+            ctx.fillRect(s.x, s.y, s.size, s.size);
+          }
+          ctx.globalAlpha = 1;
+
+          // 三日月
+          ctx.fillStyle = pal.fg;
+          ctx.beginPath();
+          ctx.arc(650, 54, 14, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = pal.bg;
+          ctx.beginPath();
+          ctx.arc(657, 50, 12, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 雲
+        for (const c of clouds) {
+          drawCloud(c, pal.muted);
+        }
+
+        // 地面ラインと小石
+        ctx.fillStyle = pal.fg;
+        ctx.fillRect(0, GROUND_Y, W, 2);
+        ctx.fillStyle = pal.muted;
+        for (const d of groundDots) {
+          ctx.fillRect(d.x, d.y, d.w, 2);
+        }
+
+        // 障害物
+        for (const ob of obstacles) {
+          if (ob.type === "cactus") {
+            drawCactus(ob, pal);
+          } else {
+            drawBird(ob, pal);
+          }
+        }
+
+        // プレイヤー
+        drawDino(pal);
+
+        // スコア表示
+        ctx.font = 'bold 20px "Courier New", Consolas, monospace';
+        ctx.textAlign = "right";
+        ctx.fillStyle = pal.muted;
+        if (hiScore > 0) {
+          ctx.fillText(`HI ${formatScore(hiScore)}`, W - 110, 34);
+        }
+
+        const hideScoreFlash = flashTimer > 0 && Math.floor(flashTimer * 10) % 2 === 0;
+        if (!hideScoreFlash) {
+          ctx.fillStyle = pal.fg;
+          const displayScore = flashTimer > 0 ? lastMilestone * 100 : score;
+          ctx.fillText(formatScore(displayScore), W - 20, 34);
+        }
+
+        // 開始前・ゲームオーバー時のオーバーレイテキスト
+        ctx.textAlign = "center";
+        if (state === "ready") {
+          ctx.fillStyle = pal.fg;
+          ctx.font = 'bold 22px "Courier New", Consolas, monospace';
+          ctx.fillText("PRESS SPACE OR TAP TO START", W / 2, 118);
+        } else if (state === "gameover") {
+          ctx.fillStyle = pal.fg;
+          ctx.font = 'bold 28px "Courier New", Consolas, monospace';
+          ctx.fillText("G A M E   O V E R", W / 2, 108);
+          ctx.font = 'bold 15px "Courier New", Consolas, monospace';
+          ctx.fillStyle = pal.muted;
+          ctx.fillText("PRESS SPACE OR TAP TO RETRY", W / 2, 138);
+        }
+      }
+
+      // キーボードイベント
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+          e.preventDefault();
+          if (!keys.jump) {
+            keys.jump = true;
+            triggerJump();
+          }
+        } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+          e.preventDefault();
+          keys.duck = true;
+        }
+      });
+
+      window.addEventListener("keyup", (e) => {
+        if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+          keys.jump = false;
+        } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+          keys.duck = false;
+        }
+      });
+
+      // キャンバスクリック / タッチ
+      canvas.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        keys.jump = true;
+        triggerJump();
+      });
+
+      window.addEventListener("pointerup", () => {
+        keys.jump = false;
+      });
+
+      // モバイルボタン
+      jumpBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        keys.jump = true;
+        triggerJump();
+      });
+      jumpBtn.addEventListener("pointerup", () => {
+        keys.jump = false;
+      });
+      duckBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        keys.duck = true;
+      });
+      duckBtn.addEventListener("pointerup", () => {
+        keys.duck = false;
+      });
+      duckBtn.addEventListener("pointerleave", () => {
+        keys.duck = false;
+      });
+
+      // サウンド切り替え・ハイスコアリセット
+      muteBtn.addEventListener("click", () => {
+        isMuted = !isMuted;
+        muteBtn.textContent = isMuted ? "SOUND: OFF" : "SOUND: ON";
+        muteBtn.blur();
+      });
+
+      resetHiBtn.addEventListener("click", () => {
+        hiScore = 0;
+        localStorage.removeItem(STORAGE_KEY);
+        resetHiBtn.blur();
+      });
+
+      // メインループ
+      initScenery();
+      let lastTime = performance.now();
+
+      function loop(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        update(dt);
+        draw(now);
+        requestAnimationFrame(loop);
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
